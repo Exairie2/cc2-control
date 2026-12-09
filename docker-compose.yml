@@ -15,9 +15,9 @@ services:
       context: .
       dockerfile: backend/Dockerfile
     restart: unless-stopped
-    depends_on:
-      mongo:
-        condition: service_healthy
+    # depends_on:
+    #   mongo:
+    #     condition: service_healthy
     environment:
       MONGODB_URI: mongodb://mongo:27017/cc2control
       PORT: 8484
