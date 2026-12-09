@@ -76,33 +76,43 @@ export class PrinterState extends EventEmitter {
     return normalizeStatus(this.full.machine_status?.status, this.full.machine_status?.sub_status);
   }
 
+  /**
+   * True only when the printer really has a print job. The firmware reports machine code 1 ("Printing")
+   * and other busy codes while idle, so the machine code alone is never trusted: a job needs
+   * print_status.state printing/paused AND a filename, and the machine must not be idle/offline/finished.
+   */
+  _taskActive() {
+    const code = this.full.machine_status?.status ?? -1;
+    const n = this.normalized;
+    if (n === 'PrintCompleted' || n === 'Canceled') return false;
+    if (code === 0 || code === -1) return false;
+    const ps = this.full.print_status || {};
+    return (ps.state === 'printing' || ps.state === 'paused') && Boolean(ps.filename);
+  }
+
   /** What the UI should treat as the print state. */
   get printState() {
-    const n = this.normalized;
-    if (n === 'PrintCompleted' || n === 'Canceled') return 'idle';
-    if (n === 'Pausing' || n === 'Paused') return 'paused';
-    const ps = this.full.print_status?.state;
-    if (n === 'Printing' || ps === 'printing') return ps === 'paused' ? 'paused' : 'printing';
-    if (ps === 'paused') return 'paused';
-    return 'idle';
+    if (!this._taskActive()) return 'idle';
+    const sub = this.full.machine_status?.sub_status ?? 0;
+    if (sub === 1 || sub === 2 || this.full.print_status?.state === 'paused') return 'paused';
+    return 'printing';
   }
 
   get phase() {
     const code = this.full.machine_status?.status ?? -1;
     const sub = this.full.machine_status?.sub_status ?? 0;
-    const ps = this.full.print_status?.state;
+    const active = this._taskActive();
     let label, variant;
     if (!this.connected || code === -1) [label, variant] = ['Offline', 'error'];
     else if (code === 19) [label, variant] = ['Emergency Stop', 'error'];
     else if (code >= 999) [label, variant] = ['Error', 'error'];
-    else if (sub === 1) [label, variant] = ['Pausing', 'pausing'];
-    else if (sub === 2) [label, variant] = ['Paused', 'paused'];
-    else if (ps === 'printing') [label, variant] = ['Printing', 'printing'];
-    else if (ps === 'paused') [label, variant] = ['Paused', 'paused'];
+    else if (active && sub === 1) [label, variant] = ['Pausing', 'pausing'];
+    else if (active && sub === 2) [label, variant] = ['Paused', 'paused'];
+    else if (active) [label, variant] = this.full.print_status.state === 'paused' ? ['Paused', 'paused'] : ['Printing', 'printing'];
     else {
       const n = this.normalized;
-      // the firmware reuses Printing / FileCopying codes during motion; trust only with an active print
-      const idleLike = n === 'Printing' || n === 'FileCopying' || n === 'PrintCompleted' || n === 'Canceled';
+      // the firmware reuses these codes while idle; without a real job they mean "Idle"
+      const idleLike = ['Printing', 'FileCopying', 'PrintCompleted', 'Canceled', 'Pausing', 'Paused'].includes(n);
       [label, variant] = idleLike ? ['Idle', 'idle'] : [STATUS_LABELS[n], n === 'Idle' ? 'idle' : 'busy'];
     }
     return { label, variant };
@@ -130,12 +140,7 @@ export class PrinterState extends EventEmitter {
   }
 
   _clearTaskIfIdle() {
-    const n = this.normalized;
-    if (isActivePrint(n)) return;
-    const ps = this.full.print_status?.state;
-    const terminal = n === 'PrintCompleted' || n === 'Canceled';
-    // transient machine codes during an active print must not clear the task
-    if (!terminal && (ps === 'printing' || ps === 'paused')) return;
+    if (this._taskActive()) return; // transient machine codes during a real print must not clear the task
     this.full.print_status = { ...this.full.print_status, filename: '', state: '', uuid: '',
       current_layer: undefined, remaining_time_sec: undefined, print_duration: undefined, total_duration: undefined };
   }
@@ -146,8 +151,7 @@ export class PrinterState extends EventEmitter {
     const filename = ps.filename;
 
     // job tracking before the task fields get cleared
-    const terminalNow = this.normalized === 'PrintCompleted' || this.normalized === 'Canceled';
-    const nowActive = !terminalNow && (isActivePrint(this.normalized) || ps.state === 'printing' || ps.state === 'paused');
+    const nowActive = this._taskActive();
     if (nowActive && !this._job && filename) {
       this._job = { filename, uuid: ps.uuid || '', startedAt: new Date(), totalLayers: undefined, lastLayer: 0 };
       this.emit('job', { type: 'start', ...this._job });

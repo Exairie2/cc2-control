@@ -73,3 +73,49 @@ test('exception entries become readable events once', () => {
   assert.equal(errs.length, 1);
   assert.match(errs[0].message, /0x1234: Filament runout/);
 });
+
+test('idle printer reporting machine code 1 is NOT printing (no controls, no phantom job)', () => {
+  const s = new PrinterState();
+  s.setConnected(true);
+  const jobs = [];
+  s.on('job', (j) => jobs.push(j));
+  s.seed({ machine_status: { status: 1, sub_status: 0, progress: 0 }, print_status: { filename: '', state: '' } });
+  assert.equal(s.printState, 'idle');
+  assert.equal(s.phase.label, 'Idle');
+  assert.equal(jobs.length, 0);
+  assert.equal(s.events.some((e) => e.kind === 'print_started'), false);
+});
+
+test('stale print_status.state on an idle machine (code 0) is ignored and cleared', () => {
+  const s = new PrinterState();
+  s.setConnected(true);
+  s.seed({ machine_status: { status: 0 }, print_status: { filename: 'old.gcode', state: 'printing' } });
+  assert.equal(s.printState, 'idle');
+  assert.equal(s.phase.label, 'Idle');
+  assert.equal(s.full.print_status.filename, '');
+});
+
+test('"printing" state without a filename is not a job', () => {
+  const s = new PrinterState();
+  s.setConnected(true);
+  s.seed({ machine_status: { status: 1 }, print_status: { filename: '', state: 'printing' } });
+  assert.equal(s.printState, 'idle');
+});
+
+test('sub_status pausing/paused only applies to a real job', () => {
+  const s = new PrinterState();
+  s.setConnected(true);
+  s.seed({ machine_status: { status: 1, sub_status: 2 }, print_status: { filename: '', state: '' } });
+  assert.equal(s.printState, 'idle');
+  assert.equal(s.phase.label, 'Idle');
+});
+
+test('app started while a print is already running picks it up', () => {
+  const s = new PrinterState();
+  s.setConnected(true);
+  const jobs = [];
+  s.on('job', (j) => jobs.push(j));
+  s.seed({ machine_status: { status: 1, progress: 40 }, print_status: { filename: 'a.gcode', state: 'printing', current_layer: 12 } });
+  assert.equal(s.printState, 'printing');
+  assert.equal(jobs[0].type, 'start');
+});

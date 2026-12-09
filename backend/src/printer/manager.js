@@ -183,7 +183,10 @@ export class PrinterManager extends EventEmitter {
   async _onMessage(t, topic, payload) {
     this.lastFrame = Date.now();
     let msg;
-    try { msg = JSON.parse(payload.toString('utf8')); } catch { return; }
+    const text = payload.toString('utf8');
+    try { msg = JSON.parse(text); } catch { return; }
+    // LOG_LEVEL=debug prints raw printer traffic (needed to diagnose status mapping on real hardware)
+    if (msg.type !== 'PING' && msg.type !== 'PONG') log.debug('rx', topic, text.length > 4000 ? `${text.slice(0, 4000)}…` : text);
 
     if (topic === t.registerResponse) {
       if (msg.error === 'ok') {
