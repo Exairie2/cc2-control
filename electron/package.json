@@ -1,0 +1,22 @@
+{
+  "name": "cc2-control-desktop",
+  "version": "0.1.0",
+  "description": "Desktop wrapper for CC2 Control",
+  "main": "main.js",
+  "private": true,
+  "scripts": {
+    "start": "electron .",
+    "dist": "electron-builder --win"
+  },
+  "devDependencies": {
+    "electron": "^33.2.1",
+    "electron-builder": "^25.1.8"
+  },
+  "build": {
+    "appId": "dev.cc2control.desktop",
+    "productName": "CC2 Control",
+    "files": ["main.js", "preload.js", "connect.html"],
+    "directories": { "output": "release" },
+    "win": { "target": "nsis" }
+  }
+}

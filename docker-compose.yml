@@ -1,0 +1,40 @@
+services:
+  mongo:
+    image: mongo:7
+    restart: unless-stopped
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 5
+
+  app:
+    build:
+      context: .
+      dockerfile: backend/Dockerfile
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+    environment:
+      MONGODB_URI: mongodb://mongo:27017/cc2control
+      PORT: 8484
+      # Set these in .env for production. If unset, random secrets are generated once into the /data volume.
+      APP_SECRET_KEY: ${APP_SECRET_KEY:-}
+      JWT_ACCESS_SECRET: ${JWT_ACCESS_SECRET:-}
+      JWT_REFRESH_SECRET: ${JWT_REFRESH_SECRET:-}
+      COOKIE_SECURE: ${COOKIE_SECURE:-false}
+      TRUST_PROXY: ${TRUST_PROXY:-false}
+      MAX_UPLOAD_MB: ${MAX_UPLOAD_MB:-1024}
+    ports:
+      - "8484:8484"
+    volumes:
+      - app-data:/data
+    # The container must reach the printer on your LAN. Default bridge networking works for outbound
+    # connections. If discovery misbehaves on Linux, switch to `network_mode: host` and drop `ports`.
+
+volumes:
+  mongo-data:
+  app-data:
