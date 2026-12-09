@@ -3,7 +3,7 @@ import { Activity, Camera, Fan, Gauge, Layers, Move, Pause, Play, Printer as Pri
 import { api, errorMessage } from '../../lib/api';
 import { can, useAuth } from '../../lib/auth';
 import { fmtDate, fmtDuration, fmtTemp } from '../../lib/format';
-import { usePrinter } from '../../lib/printer';
+import { useCaps, usePrinter } from '../../lib/printer';
 import { useAction } from '../../lib/useAction';
 import { Confirm, Empty, Panel, ProgressBar } from '../../components/ui';
 import { TempChart } from '../../components/TempChart';
@@ -28,7 +28,7 @@ export function StatusPanel() {
   return (
     <Panel title="Status" icon={<PrinterIcon size={18} />}>
       {!s?.connected ? (
-        <Empty>The printer is offline or not configured yet. Check Settings → Printer.</Empty>
+        <Empty>The printer is offline or not configured yet. Check Settings → Printers.</Empty>
       ) : (
         <div className="space-y-4">
           <div className="flex gap-4">
@@ -71,14 +71,16 @@ export function CameraView({ large = false }: { large?: boolean }) {
   const [token, setToken] = useState<string | null>(null);
   const [failed, setFailed] = useState(false);
   const [nonce, setNonce] = useState(0);
+  const pid = usePrinter((x) => x.selectedId);
   useEffect(() => {
+    setFailed(false); setToken(null);
     let live = true;
     api.post<{ token: string }>('/auth/camera-token').then((r) => live && setToken(r.data.token)).catch(() => live && setFailed(true));
     return () => { live = false; };
-  }, [nonce]);
+  }, [nonce, pid]);
   return (
     <div className={`relative overflow-hidden rounded-md bg-black ${large ? '' : 'aspect-video'}`}>
-      {token && !failed && <img src={`/api/v1/camera/stream?token=${token}`} alt="Printer camera" className="h-full w-full object-contain" onError={() => setFailed(true)} />}
+      {token && !failed && <img src={`/api/v1/camera/stream?token=${token}&printer=${pid ?? ''}`} alt="Printer camera" className="h-full w-full object-contain" onError={() => setFailed(true)} />}
       {(failed || !token) && (
         <div className="absolute inset-0 flex flex-col items-center justify-center gap-2 text-sm text-mute">
           {failed ? 'Camera unavailable' : 'Loading…'}
@@ -134,23 +136,62 @@ export function ControlPanel() {
   );
 }
 
-export function TemperaturePanel() {
-  const s = usePrinter((x) => x.state);
-  const temps = usePrinter((x) => x.temps);
-  const Row = ({ name, color, cur, target }: { name: string; color: string; cur?: number; target?: number }) => (
-    <div className="flex items-center gap-3 text-sm">
+const PRESETS = [
+  { label: 'PLA', nozzle: 200, bed: 60 }, { label: 'PETG', nozzle: 235, bed: 80 },
+  { label: 'ABS', nozzle: 250, bed: 100 }, { label: 'Off', nozzle: 0, bed: 0 },
+];
+
+function TempRow({ name, color, cur, target, max, disabled, onSet }: { name: string; color: string; cur?: number; target?: number; max: number; disabled: boolean; onSet?: (v: number) => void }) {
+  const [v, setV] = useState('');
+  const submit = () => {
+    const n = Number(v);
+    if (v === '' || !Number.isFinite(n) || n < 0 || n > max) return;
+    onSet?.(Math.round(n));
+    setV('');
+  };
+  return (
+    <div className="flex flex-wrap items-center gap-x-3 gap-y-1 text-sm">
       <span className="h-3 w-3 rounded-full" style={{ background: color }} />
       <span className="w-16 font-medium">{name}</span>
       <span className="w-20 font-mono">{fmtTemp(cur)}</span>
-      <span className="font-mono text-mute">→ {target ? `${target}°C` : 'off'}</span>
+      <span className="w-16 font-mono text-mute">→ {target ? `${target}°C` : 'off'}</span>
+      {onSet && (
+        <form className="ml-auto flex items-center gap-1" onSubmit={(e) => { e.preventDefault(); submit(); }}>
+          <input className="input !w-20 !py-1 font-mono" type="number" min={0} max={max} step={1} inputMode="numeric" placeholder="°C" value={v}
+            onChange={(e) => setV(e.target.value)} disabled={disabled} aria-label={`${name} target temperature`} />
+          <button className="btn !py-1" disabled={disabled || v === ''}>Set</button>
+          <button type="button" className="btn btn-ghost !py-1" disabled={disabled} onClick={() => onSet(0)} title={`Turn ${name.toLowerCase()} heater off`}>Off</button>
+        </form>
+      )}
     </div>
   );
+}
+
+export function TemperaturePanel() {
+  const s = usePrinter((x) => x.state);
+  const temps = usePrinter((x) => x.temps);
+  const caps = useCaps();
+  const canOp = useCan();
+  const { busy, run } = useAction();
+  const printing = s?.printState !== 'idle';
+  const disabled = !canOp || !s?.connected || busy || (printing && caps.temperatureWhilePrinting === false);
+  const set = (body: { nozzle?: number; bed?: number }, msg: string) => run(() => api.post('/printer/temperature', body), msg);
   return (
     <Panel title="Temperatures" icon={<Thermometer size={18} />}>
       <div className="space-y-3">
-        <Row name="Nozzle" color="#ef5350" cur={s?.extruder?.temperature} target={s?.extruder?.target} />
-        <Row name="Bed" color="#29b6f6" cur={s?.bed?.temperature} target={s?.bed?.target} />
-        {s?.chamber?.temperature != null && <Row name="Chamber" color="#ab47bc" cur={s.chamber.temperature} />}
+        <TempRow name="Nozzle" color="#ef5350" cur={s?.extruder?.temperature} target={s?.extruder?.target} max={300} disabled={disabled} onSet={canOp ? (n) => set({ nozzle: n }, n ? `Nozzle target ${n}°C` : 'Nozzle off') : undefined} />
+        <TempRow name="Bed" color="#29b6f6" cur={s?.bed?.temperature} target={s?.bed?.target} max={120} disabled={disabled} onSet={canOp ? (n) => set({ bed: n }, n ? `Bed target ${n}°C` : 'Bed off') : undefined} />
+        {s?.chamber?.temperature != null && <TempRow name="Chamber" color="#ab47bc" cur={s.chamber.temperature} max={0} disabled />}
+        {canOp && (
+          <div className="flex flex-wrap items-center gap-1.5">
+            <span className="label mb-0 mr-1">Presets</span>
+            {PRESETS.map((p) => (
+              <button key={p.label} className="btn !py-1 text-xs" disabled={disabled}
+                title={p.nozzle ? `Nozzle ${p.nozzle}°C, bed ${p.bed}°C` : 'Turn both heaters off'}
+                onClick={() => set({ nozzle: p.nozzle, bed: p.bed }, p.nozzle ? `${p.label}: ${p.nozzle}°C / ${p.bed}°C` : 'Heaters off')}>{p.label}</button>
+            ))}
+          </div>
+        )}
         <TempChart data={temps} />
       </div>
     </Panel>
@@ -164,10 +205,11 @@ export function ControlsPanel() {
   const { busy, run } = useAction();
   const fan = (name: string) => s?.fans?.[name]?.speed ?? 0;
   const [local, setLocal] = useState<Record<string, number>>({});
-  const fans: [string, string][] = [['fan', 'Part fan'], ['aux_fan', 'Aux fan'], ['box_fan', 'Chamber fan']];
+  const caps = useCaps();
+  const fans: [string, string][] = ([['fan', 'Part fan'], ['aux_fan', 'Aux fan'], ['box_fan', 'Chamber fan']] as [string, string][]).filter(([k]) => !caps.fans || caps.fans.includes(k));
   const disabled = !canOp || !s?.connected || busy;
   return (
-    <Panel title="Fans, light & speed" icon={<Fan size={18} />}>
+    <Panel title={caps.led === false ? "Fans" : "Fans, light & speed"} icon={<Fan size={18} />}>
       <div className="space-y-4">
         {fans.filter(([k]) => s?.fans?.[k] !== undefined || k === 'fan').map(([k, label]) => (
           <div key={k}>
@@ -179,20 +221,20 @@ export function ControlsPanel() {
               onKeyUp={() => run(() => api.post('/printer/fan', { name: k, speed: Math.round(local[k] ?? fan(k)) }))} />
           </div>
         ))}
-        <div className="flex items-center gap-2">
+        {caps.led !== false && <div className="flex items-center gap-2">
           <Lightbulb size={16} className="text-mute" />
           <button className={`btn ${s?.led?.status ? 'btn-primary' : ''}`} disabled={disabled} onClick={() => run(() => api.post('/printer/led', { on: !s?.led?.status }))}>
             Light {s?.led?.status ? 'on' : 'off'}
           </button>
-        </div>
-        <div>
+        </div>}
+        {caps.speedMode !== false && <div>
           <span className="label flex items-center gap-1"><Gauge size={12} />Speed mode</span>
           <div className="flex flex-wrap gap-1">
             {SPEED_MODES.map((m, i) => (
               <button key={m} className={`btn ${s?.position?.speed_mode === i ? 'btn-primary' : ''}`} disabled={disabled} onClick={() => run(() => api.post('/printer/speed', { mode: i }))}>{m}</button>
             ))}
           </div>
-        </div>
+        </div>}
       </div>
     </Panel>
   );

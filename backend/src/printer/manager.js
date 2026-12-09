@@ -6,6 +6,7 @@ import { logger } from '../util/log.js';
 import { HttpError } from '../util/errors.js';
 import { DISCOVERY_TOPICS, M, printerIdFromTopic, topics } from './protocol.js';
 import { PrinterState } from './state.js';
+import { uploadToPrinter } from './upload.js';
 
 const log = logger('printer');
 const rid = (n) => crypto.randomBytes(n).toString('hex').slice(0, n);
@@ -13,7 +14,14 @@ const rid = (n) => crypto.randomBytes(n).toString('hex').slice(0, n);
 export class PrinterManager extends EventEmitter {
   constructor() {
     super();
+    this.kind = 'cc2';
     this.state = new PrinterState();
+    this.state.kind = 'cc2';
+    this.state.caps = {
+      led: true, speedMode: true, canvas: true, thumbnails: true, terminal: false, deleteFiles: false,
+      emergencyStop: false, fans: ['fan', 'aux_fan', 'box_fan'], temperatureWhilePrinting: true, uploadExts: ['.gcode'],
+    };
+    this.uploadPort = 80; // overridable in tests
     this.cfg = null;
     this.client = null;
     this.registered = false;
@@ -278,6 +286,23 @@ export class PrinterManager extends EventEmitter {
   async pause() { this.requireReady(); return this._send(M.PAUSE_PRINT, undefined, 8000); }
   async resume() { this.requireReady(); return this._send(M.RESUME_PRINT, undefined, 8000); }
   async stopPrint() { this.requireReady(); return this._send(M.STOP_PRINT, undefined, 8000); }
+  async setTemperature({ nozzle, bed }) {
+    this.requireReady();
+    // The CC2 takes one heater per request.
+    if (nozzle !== undefined) await this._send(M.SET_TEMPERATURE, { extruder: nozzle }, 8000);
+    if (bed !== undefined) await this._send(M.SET_TEMPERATURE, { heater_bed: bed }, 8000);
+  }
+
+  /** Put a G-code file on the printer (chunked HTTP upload). */
+  async receiveFile({ filePath, filename, onProgress }) {
+    if (!this.cfg?.ip) throw new HttpError(409, 'Printer is not configured');
+    return uploadToPrinter({ ip: this.cfg.ip, token: this.cfg.password, filePath, filename, onProgress, port: this.uploadPort });
+  }
+
+  async deleteFile() { throw new HttpError(501, 'Deleting files is not supported for this printer'); }
+  async sendRaw() { throw new HttpError(501, 'G-code terminal is not supported for this printer'); }
+  async emergencyStop() { throw new HttpError(501, 'Emergency stop is not supported for this printer'); }
+
   async setLed(on) { this.requireReady(); return this._send(M.SET_LED, { power: on ? 1 : 0 }, 5000); }
   async setFan(name, speed) { this.requireReady(); return this._send(M.SET_FAN, { [name]: speed }, 5000); }
   async setSpeedMode(mode) { this.requireReady(); return this._send(M.SET_SPEED_MODE, { mode }, 5000); }

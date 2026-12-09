@@ -3,25 +3,28 @@ import { logger } from '../util/log.js';
 
 const log = logger('recorder');
 
-/** Persists events and print jobs coming from the printer manager. */
+/** Persists events and print jobs coming from every printer in the registry. */
 export function attachRecorder(ctx) {
-  const pid = () => ctx.printer?.printerId || '';
-  ctx.manager.on('event', (e) => {
-    Event.create({ printerId: pid(), ts: e.ts, kind: e.kind, message: e.message, data: e.data }).catch((err) => log.warn(err.message));
+  const open = new Map(); // printer id -> open PrintJob _id
+  ctx.on('event', (id, e) => {
+    const entry = ctx.get(id);
+    Event.create({ printerId: entry?.doc.printerId || '', printerRef: id, ts: e.ts, kind: e.kind, message: e.message, data: e.data })
+      .catch((err) => log.warn(err.message));
   });
-  let openJobId = null;
-  ctx.manager.on('job', async (j) => {
+  ctx.on('job', async (id, j) => {
     try {
       if (j.type === 'start') {
-        const doc = await PrintJob.create({ printerId: pid(), filename: j.filename, uuid: j.uuid, startedAt: j.startedAt });
-        openJobId = doc._id;
+        const entry = ctx.get(id);
+        const doc = await PrintJob.create({ printerId: entry?.doc.printerId || '', printerRef: id, filename: j.filename, uuid: j.uuid, startedAt: j.startedAt });
+        open.set(id, doc._id);
       } else {
-        const filter = openJobId ? { _id: openJobId } : { filename: j.filename, result: 'printing' };
+        const jobId = open.get(id);
+        const filter = jobId ? { _id: jobId } : { printerRef: id, filename: j.filename, result: 'printing' };
         await PrintJob.findOneAndUpdate(filter, {
           endedAt: j.endedAt, result: j.result, lastLayer: j.lastLayer,
           durationSec: j.durationSec ?? Math.round((j.endedAt - j.startedAt) / 1000),
         }, { sort: { startedAt: -1 } });
-        openJobId = null;
+        open.delete(id);
       }
     } catch (err) {
       log.warn('job record failed', err.message);

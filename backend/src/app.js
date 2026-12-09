@@ -12,6 +12,7 @@ import apiKeyRoutes from './routes/apikeys.js';
 import fileRoutes from './routes/files.js';
 import historyRoutes from './routes/history.js';
 import printerRoutes from './routes/printer.js';
+import printersRoutes from './routes/printers.js';
 import slicerRoutes from './routes/slicer.js';
 import systemRoutes from './routes/system.js';
 import userRoutes from './routes/users.js';
@@ -41,7 +42,7 @@ export function createApp(ctx) {
       if (req.headers.origin === env.corsOrigin) {
         res.setHeader('Access-Control-Allow-Origin', env.corsOrigin);
         res.setHeader('Access-Control-Allow-Credentials', 'true');
-        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Api-Key');
+        res.setHeader('Access-Control-Allow-Headers', 'Authorization, Content-Type, X-Api-Key, X-Printer-Id');
         res.setHeader('Access-Control-Allow-Methods', 'GET,POST,PUT,PATCH,DELETE,OPTIONS');
         res.setHeader('Vary', 'Origin');
       }
@@ -58,14 +59,15 @@ export function createApp(ctx) {
 
   const v1 = express.Router();
   v1.use('/auth', authRoutes);
-  v1.get('/camera/stream', cameraAuth, streamHandler(() => ctx.printer));
-  v1.get('/camera/snapshot', cameraAuth, snapshotHandler(() => ctx.printer));
+  v1.get('/camera/stream', cameraAuth, streamHandler((req) => { try { return ctx.resolve(req).doc; } catch { return null; } }));
+  v1.get('/camera/snapshot', cameraAuth, snapshotHandler((req) => { try { return ctx.resolve(req).doc; } catch { return null; } }));
   v1.use(systemRoutes(ctx));
+  v1.use(printersRoutes(ctx));
   v1.use(printerRoutes(ctx));
   v1.use(fileRoutes(ctx));
   v1.use(historyRoutes(ctx));
   v1.use(userRoutes());
-  v1.use(apiKeyRoutes());
+  v1.use(apiKeyRoutes(ctx));
   v1.use((_req, _res, next) => next(Object.assign(new Error('Not found'), { status: 404 })));
   app.use('/api/v1', v1);
 

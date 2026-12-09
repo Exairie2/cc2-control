@@ -5,7 +5,7 @@ import { logger } from '../util/log.js';
 const log = logger('ws');
 
 /** Authenticated realtime channel. Client connects with ?ticket=<30s ws ticket>. */
-export function attachWs(server, manager) {
+export function attachWs(server, registry) {
   const wss = new WebSocketServer({ noServer: true, maxPayload: 16 * 1024 });
   const clients = new Set();
 
@@ -26,7 +26,13 @@ export function attachWs(server, manager) {
   });
 
   const send = (ws, msg) => ws.readyState === 1 && ws.send(JSON.stringify(msg));
-  const stateMsg = () => ({ type: 'state', data: manager.state.snapshot() });
+  const broadcast = (msg) => {
+    const m = JSON.stringify(msg);
+    for (const c of clients) if (c.readyState === 1) c.send(m);
+  };
+  const stateMsg = (e) => ({ type: 'state', printerId: e.id, data: e.driver.state.snapshot() });
+  const histMsg = (e) => ({ type: 'history', printerId: e.id, data: { events: e.driver.state.events.slice(-30), temps: e.driver.state.tempHistory } });
+  const listMsg = () => ({ type: 'printers', data: registry.publicList() });
 
   wss.on('connection', (ws) => {
     clients.add(ws);
@@ -37,23 +43,25 @@ export function attachWs(server, manager) {
     ws.on('message', (raw) => {
       try { if (JSON.parse(raw).type === 'ping') send(ws, { type: 'pong' }); } catch { /* ignore */ }
     });
-    send(ws, stateMsg());
-    send(ws, { type: 'history', data: { events: manager.state.events.slice(-30), temps: manager.state.tempHistory } });
+    send(ws, listMsg());
+    for (const e of registry.list()) { send(ws, stateMsg(e)); send(ws, histMsg(e)); }
   });
 
-  // coalesce state pushes: at most ~4 per second
-  let timer = null;
-  manager.state.on('change', () => {
-    if (timer || clients.size === 0) return;
-    timer = setTimeout(() => {
-      timer = null;
-      const m = JSON.stringify(stateMsg());
-      for (const c of clients) if (c.readyState === 1) c.send(m);
-    }, 250);
+  // coalesce state pushes per printer: at most ~4 per second each
+  const timers = new Map();
+  registry.on('change', (id) => {
+    if (timers.has(id) || clients.size === 0) return;
+    timers.set(id, setTimeout(() => {
+      timers.delete(id);
+      const e = registry.get(id);
+      if (e) broadcast(stateMsg(e));
+    }, 250));
   });
-  manager.on('event', (e) => {
-    const m = JSON.stringify({ type: 'event', data: e });
-    for (const c of clients) if (c.readyState === 1) c.send(m);
+  registry.on('event', (id, ev) => broadcast({ type: 'event', printerId: id, data: ev }));
+  registry.on('terminal', (id, t) => broadcast({ type: 'terminal', printerId: id, data: t }));
+  registry.on('list', () => {
+    broadcast(listMsg());
+    for (const e of registry.list()) broadcast(stateMsg(e)), broadcast(histMsg(e));
   });
 
   const hb = setInterval(() => {

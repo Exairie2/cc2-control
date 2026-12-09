@@ -13,10 +13,10 @@ export function md5File(path) {
   });
 }
 
-export function safeGcodeName(name) {
+export function safeGcodeName(name, exts = ['.gcode']) {
   const base = String(name || '').split(/[\\/]/).pop().replace(/[^\w.\- ()+]/g, '_').slice(0, 120);
   if (!base) throw new HttpError(400, 'Missing file name');
-  if (!/\.gcode$/i.test(base)) throw new HttpError(415, 'Only .gcode files can be uploaded to the printer');
+  if (!exts.some((e) => base.toLowerCase().endsWith(e))) throw new HttpError(415, `Only ${exts.join(', ')} files can be uploaded to this printer`);
   return base;
 }
 

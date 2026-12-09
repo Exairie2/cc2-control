@@ -1,12 +1,12 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
-import { FileText, Play, RefreshCw, Upload } from 'lucide-react';
+import { FileText, Play, RefreshCw, Trash2, Upload } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { can, useAuth } from '../../lib/auth';
 import { fmtBytes, fmtDate } from '../../lib/format';
-import { usePrinter } from '../../lib/printer';
+import { useCaps, usePrinter } from '../../lib/printer';
 import { toast } from '../../lib/toast';
 import { useAction } from '../../lib/useAction';
-import { Empty, Field, Modal, Panel } from '../../components/ui';
+import { Confirm, Empty, Field, Modal, Panel } from '../../components/ui';
 import { thumbSrc } from '../dashboard/panels';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -34,6 +34,11 @@ export default function FilesPage() {
   const user = useAuth((s) => s.user);
   const printState = usePrinter((s) => s.state?.printState);
   const connected = usePrinter((s) => s.state?.connected);
+  const pid = usePrinter((s) => s.selectedId);
+  const kind = usePrinter((s) => s.state?.kind);
+  const caps = useCaps();
+  const exts = caps.uploadExts ?? ['.gcode'];
+  const [del, setDel] = useState<string | null>(null);
   const canOp = can(user, 'operator');
   const [files, setFiles] = useState<any[] | null>(null);
   const [loading, setLoading] = useState(false);
@@ -50,10 +55,10 @@ export default function FilesPage() {
     catch (e) { setError(errorMessage(e)); setFiles(null); }
     finally { setLoading(false); }
   }, []);
-  useEffect(() => { if (connected) load(); }, [connected, load]);
+  useEffect(() => { setFiles(null); if (connected) load(); }, [connected, pid, load]);
 
   async function upload(file: File) {
-    if (!/\.gcode$/i.test(file.name)) return toast.error('Only .gcode files can be uploaded');
+    if (!exts.some((e) => file.name.toLowerCase().endsWith(e))) return toast.error(`Only ${exts.join(', ')} files can be uploaded`);
     const fd = new FormData();
     fd.append('file', file);
     fd.append('print', String(printAfter));
@@ -72,7 +77,7 @@ export default function FilesPage() {
         <div className="flex items-center gap-2">
           {canOp && <>
             <label className="flex items-center gap-1.5 text-xs text-mute"><input type="checkbox" checked={printAfter} onChange={(e) => setPrintAfter(e.target.checked)} />Print after upload</label>
-            <input ref={input} type="file" accept=".gcode" hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
+            <input ref={input} type="file" accept={exts.join(",")} hidden onChange={(e) => e.target.files?.[0] && upload(e.target.files[0])} />
             <button className="btn btn-primary" disabled={progress !== null || !connected} onClick={() => input.current?.click()}><Upload size={16} />Upload</button>
           </>}
           <button className="btn" onClick={load} disabled={loading || !connected} aria-label="Refresh"><RefreshCw size={16} className={loading ? 'animate-spin' : ''} /></button>
@@ -82,24 +87,27 @@ export default function FilesPage() {
         {!connected ? <Empty>Printer is not connected.</Empty>
           : error ? <Empty>{error}</Empty>
           : !files ? <Empty>Loading…</Empty>
-          : files.length === 0 ? <Empty>No files on the printer.</Empty> : (
+          : files.length === 0 ? <Empty>No files yet. Upload a G-code file, or send one from your slicer.</Empty> : (
             <ul className="divide-y divide-line/60">
               {files.map((f) => {
                 const n = nameOf(f);
                 return (
                   <li key={n} className="flex items-center gap-3 py-2">
-                    <Thumb name={n} />
+                    {caps.thumbnails !== false ? <Thumb name={n} /> : <div className="grid h-12 w-12 shrink-0 place-items-center rounded bg-raised"><FileText size={18} className="text-mute" /></div>}
                     <div className="min-w-0 flex-1">
                       <p className="truncate text-sm font-medium" title={n}>{n}</p>
                       <p className="text-xs text-mute">{[f.size != null && fmtBytes(f.size), (f.create_time ?? f.modified) != null && fmtDate(f.create_time ?? f.modified)].filter(Boolean).join(' · ')}</p>
                     </div>
-                    {canOp && <button className="btn btn-primary" disabled={printState !== 'idle'} onClick={() => setStartFile(n)}><Play size={14} />Print</button>}
+                    {canOp && <button className="btn btn-primary" disabled={printState !== 'idle'} onClick={() => (kind === 'marlin' ? run(() => api.post('/printer/print/start', { filename: n }), 'Print started') : setStartFile(n))}><Play size={14} />Print</button>}
+                    {canOp && caps.deleteFiles && <button className="btn btn-ghost text-bad" onClick={() => setDel(n)} aria-label={`Delete ${n}`}><Trash2 size={16} /></button>}
                   </li>
                 );
               })}
             </ul>
           )}
       </Panel>
+      {del && <Confirm danger title="Delete file?" confirmLabel="Delete" message={<>Delete <b>{del}</b> from this printer's storage?</>} onCancel={() => setDel(null)}
+        onConfirm={async () => { const n = del; setDel(null); await run(() => api.delete('/files', { params: { filename: n } }), 'File deleted'); load(); }} />}
       {startFile && <StartDialog file={startFile} busy={busy} onClose={() => setStartFile(null)} onStart={async (o) => { await run(() => api.post('/printer/print/start', { filename: startFile, ...o }), 'Print started'); setStartFile(null); }} />}
     </div>
   );

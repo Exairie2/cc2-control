@@ -7,6 +7,7 @@ import Dashboard from './features/dashboard/Dashboard';
 import FilesPage from './features/files/FilesPage';
 import HistoryPage from './features/history/HistoryPage';
 import MachinePage from './features/machine/MachinePage';
+import TerminalPage from './features/terminal/TerminalPage';
 import SettingsPage from './features/settings/SettingsPage';
 import WebcamPage from './features/webcam/WebcamPage';
 import { useAuth } from './lib/auth';
@@ -34,6 +35,7 @@ export default function App() {
           <Route path="webcam" element={<WebcamPage />} />
           <Route path="history" element={<HistoryPage />} />
           <Route path="files" element={<FilesPage />} />
+          <Route path="terminal" element={<TerminalPage />} />
           <Route path="machine" element={<MachinePage />} />
           <Route path="settings" element={<SettingsPage />} />
         </Route>

@@ -3,7 +3,7 @@ import mongoose from 'mongoose';
 import { createApp } from './app.js';
 import { env } from './config/env.js';
 import { attachWs } from './realtime/wsServer.js';
-import { AppContext } from './services/context.js';
+import { PrinterRegistry } from './services/context.js';
 import { attachRecorder } from './services/recorder.js';
 import { logger } from './util/log.js';
 
@@ -12,18 +12,18 @@ const log = logger('main');
 export async function start({ mongoUri = env.mongoUri, port = env.port } = {}) {
   await mongoose.connect(mongoUri, { serverSelectionTimeoutMS: 10_000 });
   log.info('MongoDB connected');
-  const ctx = new AppContext();
+  const ctx = new PrinterRegistry();
   await ctx.load();
   attachRecorder(ctx);
   const app = createApp(ctx);
   const server = http.createServer(app);
-  attachWs(server, ctx.manager);
+  attachWs(server, ctx);
   await new Promise((r) => server.listen(port, r));
   log.info(`listening on :${port}`);
-  await ctx.startLink();
+  await ctx.startAll();
   const shutdown = async () => {
     log.info('shutting down');
-    await ctx.manager.stop().catch(() => {});
+    await ctx.stopAll();
     server.close();
     await mongoose.disconnect();
     process.exit(0);

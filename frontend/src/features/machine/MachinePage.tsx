@@ -2,17 +2,19 @@ import { Fragment, useEffect, useState } from 'react';
 import { Server } from 'lucide-react';
 import { api } from '../../lib/api';
 import { fmtDuration } from '../../lib/format';
-import { usePrinter } from '../../lib/printer';
+import { usePrinter, useSelectedInfo } from '../../lib/printer';
 import { Panel } from '../../components/ui';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
 export default function MachinePage() {
   const [info, setInfo] = useState<any>(null);
   const connected = usePrinter((s) => s.state?.connected);
-  useEffect(() => { api.get('/system/info').then((r) => setInfo(r.data)).catch(() => {}); }, [connected]);
-  const d = info?.deviceInfo;
+  const sel = useSelectedInfo();
+  useEffect(() => { api.get('/system/info').then((r) => setInfo(r.data)).catch(() => {}); }, [connected, sel?.id]);
+  const entry = info?.printers?.find((p: any) => p.id === sel?.id);
+  const d = entry?.deviceInfo ?? usePrinter.getState().state?.deviceInfo;
   const rows: [string, any][] = [
-    ['Model', d?.machine_model], ['Hostname', d?.hostname], ['IP', d?.ip || info?.printer?.ip], ['Serial', d?.sn],
+    ['Model', d?.machine_model], ['Hostname', d?.hostname], sel?.kind === 'marlin' ? ['Connection', `USB ${sel.serialPort ?? ''}${sel.baudRate ? ` @ ${sel.baudRate}` : ' (auto baud)'}`] : ['IP', d?.ip || entry?.ip], ['Serial', d?.sn],
     ['Hardware', d?.hardware_version], ['Protocol', d?.protocol_version],
     ['MCU firmware', d?.software_version?.mcu_version], ['SoC firmware', d?.software_version?.soc_version], ['OTA version', d?.software_version?.ota_version],
   ];

@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import http from 'node:http';
 import { createApp } from '../src/app.js';
-import { encryptSecret, sha256 } from '../src/auth/crypto.js';
+import { sha256 } from '../src/auth/crypto.js';
 import { ApiKey, AuditLog, User } from '../src/db/models/index.js';
 import { PrinterManager } from '../src/printer/manager.js';
 import { startFakePrinter } from './fakePrinter.js';
@@ -31,9 +31,12 @@ async function setup() {
   await manager.start({ ip: '127.0.0.1', printerId: fp.printerId, mqttUsername: 'elegoo', password: fp.password, transport: 'tcp' });
   const t = Date.now();
   while (!manager.state.connected && Date.now() - t < 5000) await new Promise((r) => setTimeout(r, 50));
+  manager.uploadPort = printerHttp.address().port;
+  manager.cfg.password = fp.password;
+  const entry = { id: 'p1', driver: manager, doc: { kind: 'cc2', name: 'CC2' }, printDefaults: () => ({ plate: 'textured' }) };
   const ctx = {
-    manager, uploadPort: printerHttp.address().port,
-    printer: { ip: '127.0.0.1', mqttPasswordEnc: encryptSecret(fp.password), printerId: fp.printerId, name: 'CC2', printDefaults: { toObject: () => ({ plate: 'textured' }) } },
+    list: () => [entry], primary: () => entry, get: (id) => (id === 'p1' ? entry : null),
+    resolve: () => entry,
   };
   const server = http.createServer(createApp(ctx));
   await new Promise((r) => server.listen(0, '127.0.0.1', r));
@@ -62,7 +65,7 @@ test('slicer endpoints: auth, version, upload, print scope', async () => {
     assert.match((await v.json()).text, /OctoPrint/);
 
     // the slicer key must not unlock the normal API
-    assert.equal((await fetch(`${s.base}/api/v1/printer`, { headers: { 'X-Api-Key': 'cc2_up' } })).status, 401);
+    assert.equal((await fetch(`${s.base}/api/v1/printers`, { headers: { 'X-Api-Key': 'cc2_up' } })).status, 401);
 
     // wrong file type
     const bad = await fetch(`${s.base}/api/files/local`, { method: 'POST', headers: { 'X-Api-Key': 'cc2_up' }, body: form('model.stl') });
@@ -106,7 +109,7 @@ test('slicer endpoints: auth, version, upload, print scope', async () => {
 test('unauthenticated access to app API and websocket upgrade is rejected', async () => {
   const s = await setup();
   try {
-    assert.equal((await fetch(`${s.base}/api/v1/printer`)).status, 401);
+    assert.equal((await fetch(`${s.base}/api/v1/printers`)).status, 401);
     assert.equal((await fetch(`${s.base}/api/v1/files`)).status, 401);
     assert.equal((await fetch(`${s.base}/api/v1/camera/stream`)).status, 401);
     assert.equal((await fetch(`${s.base}/api/v1/camera/stream?token=garbage`)).status, 401);

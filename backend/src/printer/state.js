@@ -70,6 +70,8 @@ export class PrinterState extends EventEmitter {
     this._prevCode = null;
     this._exceptionCodes = new Set();
     this._job = null;
+    this.kind = 'cc2';
+    this.caps = {};
   }
 
   get normalized() {
@@ -223,6 +225,8 @@ export class PrinterState extends EventEmitter {
   snapshot() {
     const f = this.full;
     return {
+      kind: this.kind,
+      caps: this.caps,
       connected: this.connected,
       normalized: this.normalized,
       phase: this.phase,

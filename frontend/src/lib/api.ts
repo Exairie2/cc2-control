@@ -9,8 +9,13 @@ export const getAccessToken = () => accessToken;
 
 export const api = axios.create({ baseURL: '/api/v1', withCredentials: true, timeout: 30000 });
 
+// Which printer API calls apply to (the printer switcher sets this).
+let printerId: string | null = null;
+export const setPrinterHeader = (id: string | null) => { printerId = id; };
+
 api.interceptors.request.use((cfg: InternalAxiosRequestConfig) => {
   if (accessToken) cfg.headers.Authorization = `Bearer ${accessToken}`;
+  if (printerId && !cfg.url?.startsWith('/auth/') && !cfg.url?.startsWith('/printers') && !cfg.url?.startsWith('/users') && !cfg.url?.startsWith('/apikeys')) cfg.headers['X-Printer-Id'] = printerId;
   return cfg;
 });
 

@@ -22,6 +22,14 @@ export const RefreshToken = model('RefreshToken', new Schema({
 
 export const Printer = model('Printer', new Schema({
   name: { type: String, default: 'Elegoo CC2' },
+  kind: { type: String, enum: ['cc2', 'marlin'], default: 'cc2' },
+  // Marlin (USB serial) printers
+  serialPort: { type: String, default: '' },
+  baudRate: { type: Number, default: 0 }, // 0 = auto-detect
+  cancelGcode: { type: String, default: 'M104 S0\nM140 S0\nM107' },
+  pauseGcode: { type: String, default: '' },
+  resumeGcode: { type: String, default: '' },
+  cameraUrl: { type: String, default: '' },
   ip: { type: String, default: '' },
   printerId: { type: String, default: '' },
   clientId: { type: String, default: '' },
@@ -42,6 +50,7 @@ export const Printer = model('Printer', new Schema({
 
 export const PrintJob = model('PrintJob', new Schema({
   printerId: String,
+  printerRef: { type: String, index: true },
   filename: String,
   uuid: String,
   startedAt: { type: Date, index: true },
@@ -55,6 +64,7 @@ export const PrintJob = model('PrintJob', new Schema({
 
 export const Event = model('Event', new Schema({
   printerId: String,
+  printerRef: { type: String, index: true },
   ts: { type: Date, default: Date.now, index: true },
   kind: String,
   message: String,
@@ -63,6 +73,7 @@ export const Event = model('Event', new Schema({
 
 export const ApiKey = model('ApiKey', new Schema({
   userId: { type: Schema.Types.ObjectId, ref: 'User', index: true },
+  printerId: { type: Schema.Types.ObjectId, ref: 'Printer' }, // which printer slicer uploads go to (default: first)
   name: String,
   prefix: { type: String, index: true },
   keyHash: { type: String, unique: true },

@@ -2,6 +2,7 @@ import { useEffect, useState } from 'react';
 import { Clock } from 'lucide-react';
 import { api, errorMessage } from '../../lib/api';
 import { fmtDate, fmtDuration } from '../../lib/format';
+import { usePrinter } from '../../lib/printer';
 import { Empty, Panel } from '../../components/ui';
 
 /* eslint-disable @typescript-eslint/no-explicit-any */
@@ -12,10 +13,12 @@ export default function HistoryPage() {
   const [result, setResult] = useState('');
   const [data, setData] = useState<any>(null);
   const [error, setError] = useState('');
+  const pid = usePrinter((s) => s.selectedId);
+  useEffect(() => { setPage(1); }, [pid]);
   useEffect(() => {
     setError('');
     api.get('/history', { params: { page, limit: 20, result: result || undefined } }).then((r) => setData(r.data)).catch((e) => setError(errorMessage(e)));
-  }, [page, result]);
+  }, [page, result, pid]);
   const pages = data ? Math.max(1, Math.ceil(data.total / data.limit)) : 1;
   const st = data?.stats;
   return (

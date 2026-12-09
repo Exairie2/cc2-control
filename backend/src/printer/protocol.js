@@ -9,6 +9,7 @@ export const M = {
   RESUME_PRINT: 1023,
   HOME_AXES: 1026,
   JOG_AXIS: 1027,
+  SET_TEMPERATURE: 1028, // params: { extruder: N } or { heater_bed: N } (community-documented; verify)
   SET_LED: 1029,
   SET_FAN: 1030,
   SET_SPEED_MODE: 1031,

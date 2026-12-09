@@ -6,6 +6,16 @@ Self-hosted web app (plus Electron desktop wrapper) to monitor and control an **
 - **Frontend:** React + Vite + TypeScript, Tailwind (dark by default), Axios, dayjs
 - **Packaging:** `backend/Dockerfile` (builds frontend into the image), `docker-compose.yml`, `electron/`
 
+## USB / Marlin printers (e.g. Anycubic Kobra 2 Neo)
+
+Add a second printer of type **Marlin (USB)**. The app then acts like OctoPrint for it: temperatures, homing/jogging, fan, a G-code terminal, files stored on the host, print streaming with pause/resume/stop, emergency stop (M112), and OrcaSlicer uploads.
+
+- The USB cable goes into the **computer running the backend**, and the backend must run **natively** there (`cd backend && npm install && npm start`), not inside Docker (Docker Desktop on Windows cannot see COM ports). Close Cura/Pronterface/OctoPrint first; only one program can hold the port.
+- Pick the port (`COMx` on Windows, `/dev/ttyUSB0` on Linux) and leave baud on *Auto-detect*; the Kobra 2 Neo is normally 115200 or 250000.
+- The printer is streamed line by line, so the computer must stay on and awake during a print.
+- Use the printer switcher in the top bar. For OrcaSlicer, create one API key per printer (choose the printer in the key dialog).
+- Not yet tried on real hardware. Opening the port can reset the board; the handshake waits for it.
+
 ## Quick start (Docker)
 
 ```bash
@@ -16,7 +26,7 @@ docker compose up -d --build
 Open `http://localhost:8484`:
 
 1. Create the first **admin** account (this screen only appears once).
-2. **Settings → Printer**: enter the printer IP and its LAN-mode access password, then *Save & connect*. Use *Test connection* to check it first.
+2. **Settings → Printers → Add printer**: for an Elegoo CC2 enter the IP and LAN-mode access password (use *Test connection* first); for a USB printer see below.
 3. The dashboard goes live once the printer registers.
 
 > The container must reach the printer on your LAN. If discovery fails on Linux, use `network_mode: host` (see the comment in `docker-compose.yml`).
@@ -66,7 +76,7 @@ On first launch it asks for your server address (stored encrypted with the OS ke
 
 ## What has and has not been verified
 
-**Tested automatically (`npm test`, 17 tests):** password hashing and secret encryption; status normalization and the print-job lifecycle; the MQTT link (register, status push, RPC acks, error codes, discovery, wrong password) against an in-process fake CC2; chunked upload headers; the OctoPrint-compatible endpoint (API-key auth, scopes, busy/offline handling); unauthenticated rejection. The frontend type-checks, builds, and was rendered in a browser against a stub API.
+**Tested automatically (`npm test`, 32 tests, including the Marlin driver against a fake serial port):** password hashing and secret encryption; status normalization and the print-job lifecycle; the MQTT link (register, status push, RPC acks, error codes, discovery, wrong password) against an in-process fake CC2; chunked upload headers; the OctoPrint-compatible endpoint (API-key auth, scopes, busy/offline handling); unauthenticated rejection. The frontend type-checks, builds, and was rendered in a browser against a stub API.
 
 **Not verified, because it needs real hardware or services:**
 
@@ -78,4 +88,4 @@ On first launch it asks for your server address (stored encrypted with the OS ke
 
 ## Not included yet
 
-Deleting printer files, notifications (ntfy/Discord), AI failure detection, a real emergency-stop command, and a polished mobile layout. See `docs/PLAN.md` for the full plan and milestones.
+Deleting printer files, notifications (ntfy/Discord), AI failure detection, a real emergency-stop command for the CC2 (Marlin printers have M112), and a polished mobile layout. See `docs/PLAN.md` for the full plan and milestones.
