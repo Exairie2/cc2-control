@@ -1,6 +1,7 @@
 import fs from 'node:fs';
 import multer from 'multer';
 import { Router } from 'express';
+import { z } from 'zod';
 import { guard } from '../auth/middleware.js';
 import { env } from '../config/env.js';
 import { audit } from '../services/audit.js';
@@ -50,6 +51,19 @@ export default function fileRoutes(ctx) {
     await e.driver.deleteFile(filename);
     await audit(req, 'file.delete', filename, { printer: e.doc.name });
     res.json({ ok: true });
+  }));
+
+  /** Bulk delete. Each file succeeds or fails on its own; the response lists both. */
+  r.post('/files/delete', guard('operator'), asyncH(async (req, res) => {
+    const { filenames } = z.object({ filenames: z.array(z.string().min(1).max(200)).min(1).max(500) }).parse(req.body);
+    const e = ctx.resolve(req);
+    const deleted = [];
+    const failed = [];
+    for (const name of [...new Set(filenames)]) {
+      try { await e.driver.deleteFile(name); deleted.push(name); } catch (err) { failed.push({ name, error: err.message }); }
+    }
+    await audit(req, 'file.delete_bulk', `${deleted.length} file(s)`, { printer: e.doc.name, deleted, failed: failed.length });
+    res.json({ ok: failed.length === 0, deleted, failed });
   }));
 
   return r;
