@@ -149,13 +149,37 @@ export default function FilesPage() {
 }
 
 function StartDialog({ file, onClose, onStart, busy }: { file: string; onClose: () => void; onStart: (o: any) => void; busy: boolean }) {
+  const canvas = usePrinter((x) => x.state?.canvas);
+  const trays: any[] = (canvas?.canvas_list ?? []).flatMap((c: any) => (c.tray_list ?? []).map((t: any) => ({ ...t, canvas_id: c.canvas_id ?? 0 })));
   const [plate, setPlate] = useState<'textured' | 'smooth'>('textured');
   const [timelapse, setTimelapse] = useState(false);
   const [bedlevelForce, setBed] = useState(true);
+  // "canvasId:trayId" of the chosen filament; defaults to the first loaded slot
+  const keyOf = (t: any, i: number) => `${t.canvas_id}:${t.tray_id ?? i}`;
+  const [tray, setTray] = useState<string>(trays.length ? keyOf(trays[0], 0) : '');
+  const label = (t: any) => [t.filament_type || t.brand || 'Unknown', t.filament_name].filter(Boolean).join(' ');
   return (
     <Modal title="Start print" onClose={onClose}>
       <div className="space-y-4">
         <p className="break-all text-sm font-medium">{file}</p>
+        {trays.length > 0 && (
+          <div>
+            <span className="label">Filament</span>
+            <div className="grid grid-cols-2 gap-2 sm:grid-cols-4" role="radiogroup" aria-label="Filament">
+              {trays.map((t, i) => {
+                const k = keyOf(t, i);
+                return (
+                  <button key={k} type="button" role="radio" aria-checked={tray === k} onClick={() => setTray(k)}
+                    className={`rounded-md p-2 text-center text-xs ring-1 transition ${tray === k ? 'bg-accent/15 ring-accent' : 'bg-raised ring-line hover:ring-mute'}`}>
+                    <span className="mx-auto mb-1 block h-7 w-7 rounded-full ring-1 ring-line" style={{ background: t.filament_color || '#777' }} />
+                    <span className="block truncate font-medium">{label(t)}</span>
+                    <span className="text-mute">Slot {(t.tray_id ?? i) + 1}</span>
+                  </button>
+                );
+              })}
+            </div>
+          </div>
+        )}
         <Field label="Build plate">
           <select className="input" value={plate} onChange={(e) => setPlate(e.target.value as any)}>
             <option value="textured">Textured (A)</option><option value="smooth">Smooth (B)</option>
@@ -164,7 +188,13 @@ function StartDialog({ file, onClose, onStart, busy }: { file: string; onClose: 
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={bedlevelForce} onChange={(e) => setBed(e.target.checked)} />Force bed levelling</label>
         <label className="flex items-center gap-2 text-sm"><input type="checkbox" checked={timelapse} onChange={(e) => setTimelapse(e.target.checked)} />Record timelapse</label>
         <p className="rounded-md bg-warn/10 p-2 text-xs text-warn">Watch the first layer. Starting prints from LAN tools can be less reliable than from the printer itself.</p>
-        <div className="flex justify-end gap-2"><button className="btn" onClick={onClose}>Cancel</button><button className="btn btn-primary" disabled={busy} onClick={() => onStart({ plate, timelapse, bedlevelForce })}>Start print</button></div>
+        <div className="flex justify-end gap-2">
+          <button className="btn" onClick={onClose}>Cancel</button>
+          <button className="btn btn-primary" disabled={busy} onClick={() => {
+            const [c, t] = tray ? tray.split(':').map(Number) : [undefined, undefined];
+            onStart({ plate, timelapse, bedlevelForce, ...(c !== undefined ? { canvasId: c, trayId: t } : {}) });
+          }}>Start print</button>
+        </div>
       </div>
     </Modal>
   );
